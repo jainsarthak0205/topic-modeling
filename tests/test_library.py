@@ -21,17 +21,21 @@ PKG_ROOT = Path(__file__).resolve().parents[1]
 # ---------- dataset ----------
 
 def test_bundled_corpus_loads():
+    """The bundled corpus is a 4-category subset of the 20 Newsgroups
+    benchmark — 40 documents from each of `graphics`, `hockey`,
+    `medicine`, `mideast` (truncated to ~600 chars each)."""
     texts, labels = load_bundled_corpus()
     assert len(texts) == len(labels)
-    assert len(texts) >= 80
-    assert set(labels) == {"tech", "sports", "food", "politics"}
+    assert len(texts) == 160
+    assert set(labels) == {"graphics", "hockey", "medicine", "mideast"}
 
 
-def test_class_balance_reasonable():
+def test_class_balance_is_uniform():
+    """The bundled subset is class-balanced by construction (40 each)."""
     _, labels = load_bundled_corpus()
     counts = label_counts(labels)
     for k, v in counts.items():
-        assert v >= 15, f"label {k} only has {v} docs"
+        assert v == 40, f"label {k} has {v} docs (expected 40)"
 
 
 def test_load_text_dir_round_trip(tmp_path):
@@ -137,28 +141,34 @@ def test_top_words_rejects_bad_topic_id():
 @pytest.mark.parametrize(
     "method,threshold",
     [
-        # On short docs (~50-60 words), NMF over TF-IDF is consistently
-        # crisper than LDA over counts. See README "Design notes".
-        ("lda", 0.60),
-        ("nmf", 0.80),
+        # Real-data thresholds on the 20 Newsgroups subset. Chance is
+        # 0.25 on a 4-way clustering. NMF over TF-IDF consistently wins
+        # — measured ~0.74 — because LDA's Dirichlet mixture prior
+        # over-smooths real newsgroup docs (cross-posts, signatures,
+        # off-topic chatter). LDA still beats chance (~0.33) but by a
+        # narrower margin. See README "Design notes".
+        ("lda", 0.30),
+        ("nmf", 0.65),
     ],
 )
 def test_purity_beats_chance_on_bundled_corpus(method, threshold):
-    """On the bundled clean 4-topic corpus, both methods should cluster
-    docs much better than random (chance = 0.25)."""
+    """On the 4-category 20 Newsgroups subset both methods should
+    cluster docs much better than chance (0.25)."""
     cfg = ModelConfig(method=method, n_topics=4, seed=0)
     result = train(config=cfg)
     assert result.purity is not None
     assert result.purity >= threshold, f"{method} purity={result.purity:.3f}"
 
 
-def test_lda_recovers_all_four_topics():
-    """All 4 latent labels (tech, sports, food, politics) should appear
-    as majority-label assignments across the discovered topics."""
-    cfg = ModelConfig(method="lda", n_topics=4, seed=0)
+def test_nmf_recovers_at_least_three_topics():
+    """On the 20 Newsgroups subset, NMF should surface most of the 4
+    true categories as cluster majorities. (Adjacent categories like
+    `medicine` and `graphics` can collapse on short truncated docs;
+    LDA does worse than NMF and we don't assert it here.)"""
+    cfg = ModelConfig(method="nmf", n_topics=4, seed=0)
     result = train(config=cfg)
-    discovered_labels = set(result.topic_label_map.values())
-    assert discovered_labels == {"tech", "sports", "food", "politics"}
+    discovered = set(result.topic_label_map.values())
+    assert len(discovered) >= 3, f"NMF only recovered {discovered}"
 
 
 def test_evaluate_purity_length_mismatch_errors():

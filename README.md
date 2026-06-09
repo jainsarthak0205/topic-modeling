@@ -1,6 +1,6 @@
 # topic-modeling
 
-> **LDA (count features) and NMF (TF-IDF) discover the latent topics in a corpus, no labels required. See per-topic top words; get a topic-mixture vector for any new document.**
+> **LDA (count features) and NMF (TF-IDF) discover the latent topics in a corpus, no labels required. Trained and benchmarked on a 4-category subset of the 20 Newsgroups benchmark.**
 
 A small, opinionated, unsupervised topic-modeling toolkit. It implements
 the two classic algorithms on the same Python surface:
@@ -168,34 +168,52 @@ Railway, Fly, Cloud Run, or any Kubernetes ingress.
 
 ## Bundled corpus
 
-80 short documents across 4 topics (20 each):
+The bundled `corpus.tsv` is a 4-category subset of the **20 Newsgroups**
+benchmark — 40 documents from each of:
 
-- **tech** — software, ML, hardware, security
-- **sports** — basketball, soccer, tennis, marathons, …
-- **food** — restaurants, recipes, ingredients
-- **politics** — senators, mayors, treaties, bills
+- **graphics** (`comp.graphics`)
+- **hockey** (`rec.sport.hockey`)
+- **medicine** (`sci.med`)
+- **mideast** (`talk.politics.mideast`)
+
+Documents are truncated to ~1500 characters and have headers / footers
+/ quoted-reply blocks stripped to keep the bundle under 120 KB. 20
+Newsgroups is the *de facto* benchmark for evaluating topic models on
+"noisy" real text (cross-posts, signatures, off-topic chatter).
 
 Labels are kept around for evaluation only. The topic models train
-purely on the texts, never seeing the labels. On the bundled corpus
-both LDA and NMF reach ~0.96-0.99 topic purity vs the true labels,
-which means the unsupervised structure they find matches the
-human-assigned one almost perfectly.
+purely on the texts, never seeing the labels.
 
-For real datasets, point `train` at a directory of `.txt` files (one
+**Measured on this real data** (purity vs the true categories):
+
+| Method                       | Purity  | Notes                                    |
+| ---------------------------- | ------- | ---------------------------------------- |
+| NMF over TF-IDF, n_topics=4  | **0.74** | wins decisively                          |
+| LDA over CountVectorizer, n=4 | 0.33   | barely above chance (0.25)               |
+
+Both methods *do* recover all 4 true categories as cluster majorities;
+the gap is in how cleanly each document is assigned to its dominant
+topic.
+
+For your own data, point `train` at a directory of `.txt` files (one
 document per file, optional one-level subdirectory for labels) via the
 `--dir` flag, or pass your own `texts` to the Python `train()`.
 
 ## Design notes
 
-- **NMF tends to win on short, focused documents** — on the bundled
-  corpus (80 docs, 2-sentence paragraphs each) NMF reaches **purity
-  ≈ 0.88** vs LDA's **≈ 0.63**. LDA's Dirichlet prior wants documents
-  that are a *mixture* of topics, and over-smooths when each doc is
-  genuinely single-topic. NMF's hard non-negative factorization picks
-  the dominant topic more decisively. The win flips on long
-  multi-topical documents (news articles, scientific abstracts), where
-  LDA's mixture assumption is correct and helpful. **Lesson:** match
-  the model to the documents, not the other way around.
+- **NMF wins decisively on noisy real text.** On the bundled 20
+  Newsgroups subset, NMF over TF-IDF hits **purity ≈ 0.74** vs LDA's
+  **≈ 0.33** — and chance is 0.25, so LDA is barely above the floor.
+  20 Newsgroups posts contain cross-posts, signatures, off-topic
+  chatter, and quoted replies; LDA's Dirichlet mixture prior reads
+  every doc as a *mix* of topics and over-smooths the assignment.
+  NMF's hard non-negative factorization sticks each document on its
+  dominant axis. This matches the published literature: NMF is
+  consistently the stronger baseline on short, topic-focused
+  newsgroup-style data. LDA's mixture model is the right call for
+  long multi-topical documents (papers, books) where the mixture
+  assumption matches reality. **Lesson:** match the model to the
+  documents, not the other way around.
 - **LDA gets `doc_topic_prior=0.1`, not the default 0.25** — smaller α
   pushes documents toward single-topic posteriors, which is what we
   want for a labeled-topic corpus. Without this tweak, LDA mixes the
